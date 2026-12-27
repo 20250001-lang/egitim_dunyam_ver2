@@ -2,6 +2,7 @@ streamlit
 google-genai
 Pillow
 pandas
-SQLAlchemy
-psycopg2-binary
 python-dotenv
+sqlalchemy
+psycopg[binary]
+psycopg2-binary
