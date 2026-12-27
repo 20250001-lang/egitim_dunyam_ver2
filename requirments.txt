@@ -1,7 +1,0 @@
-streamlit
-google-genai
-Pillow
-pandas
-python-dotenv
-sqlalchemy
-psycopg[binary]
