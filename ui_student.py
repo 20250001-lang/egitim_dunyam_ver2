@@ -17,6 +17,7 @@ from config import (
 import database as db
 
 def _sinavi_oturumda_baslat(sorular, sinav_kodu, sinav_adi, hafta, kilitli_idler=None):
+    st.session_state.pop("son_sinav_ozeti", None)
     st.session_state["aktif_sinav_sorulari"] = sorular
     st.session_state["aktif_sinav_kodu"] = sinav_kodu
     st.session_state["aktif_sinav_adi"] = sinav_adi
@@ -49,11 +50,35 @@ def _ogrenci_kategori_ozeti_ciz(gruplar, cozulen_gecmis):
                 delta=f"{kalan} Yeni Test" if kalan > 0 else "Hepsi Tamam! 🎉",
                 delta_color="inverse" if kalan > 0 else "normal"
             )
-
 def ogrenci_sinav_ekranini_ciz():
     st.header("🚀 Sınav ve Ödev Merkezi")
 
-    if "aktif_sinav_sorulari" not in st.session_state:
+    if "son_sinav_ozeti" in st.session_state:
+        ozet = st.session_state["son_sinav_ozeti"]
+        st.balloons()
+        st.success(f"🎉 Harika iş çıkardın! **{ozet['sinav_adi']}** ({ozet['sure_metin']}) tamamlandı!")
+
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("🏆 Başarı Puanın (100 Üzerinden)", f"{ozet['puan']} Puan")
+        m2.metric("✅ Doğru Sayısı", f"{ozet['dogru']} / {ozet['toplam']}")
+        m3.metric("❌ Yanlış / Boş Sayısı", f"{ozet['yanlis_bos']}")
+        m4.metric("⏱️ Geçen Süre", ozet["sure_metin"])
+
+        st.subheader("📊 Ders Bazlı Performansın (100 Puan Üzerinden)")
+        d_cols = st.columns(len(ozet["ders_istatistik"]))
+        for i, (d_ad, veri) in enumerate(ozet["ders_istatistik"].items()):
+            d_puan = round((veri["dogru"] / veri["toplam"]) * 100, 1)
+            d_cols[i].metric(label=d_ad, value=f"{d_puan} Puan", delta=f"{veri['dogru']}/{veri['toplam']} Doğru")
+
+        st.divider()
+        if ozet["yanlis_bos"] > 0:
+            st.info("💡 Yanlış yaptığın veya boş bıraktığın soruları tekrar açıp kendi başına deneyebilir veya takıldığın soruda **Veli İzniyle** çözümünü görebilirsin!")
+
+        if st.button("🔄 Ödev ve Sınav Listesine Dön", type="primary"):
+            del st.session_state["son_sinav_ozeti"]
+            st.rerun()
+
+    elif "aktif_sinav_sorulari" not in st.session_state:
         cozulen_gecmis = db.cozulen_gecmis_ozeti()
         _, hata_sayisi = db.istatistik_ve_hata_sayisi_getir()
         haftalik_ders_gruplari = db.haftalik_gruplari_getir()
@@ -146,6 +171,7 @@ def ogrenci_sinav_ekranini_ciz():
 
         simdi = datetime.now()
         guncel_hafta_etiket = f"{simdi.year} - {simdi.isocalendar()[1]:02d}. Hafta"
+
         if sinav_turu == "🔥 Bu Haftanın Ödevleri & Sınavları":
             bu_hafta_listesi = [g for g in haftalik_ders_gruplari if g[0] == guncel_hafta_etiket]
             st.subheader(f"📅 {guncel_hafta_etiket} Ödevleri ve Sınavları")
@@ -233,6 +259,7 @@ def ogrenci_sinav_ekranini_ciz():
                 else:
                     secilen_sorular = random.sample(tum_d_sorulari, min(soru_limiti, len(tum_d_sorulari)))
                     _sinavi_oturumda_baslat(secilen_sorular, f"ALISTIRMA_{secilen_ders}", f"{secilen_ders} Hızlı Alıştırma", "Alıştırma")
+
     else:
         sorular = st.session_state["aktif_sinav_sorulari"]
         sinav_adi = st.session_state["aktif_sinav_adi"]
@@ -336,6 +363,8 @@ def ogrenci_sinav_ekranini_ciz():
                                     st.error("Hatalı veli şifresi!")
 
             st.divider()
+
+
         col_bitir, col_sonra = st.columns([3, 1])
         with col_bitir:
             bitir_butonu = st.button("🏁 Sınavı Bitir ve Sonucumu Gör", type="primary")
@@ -449,28 +478,17 @@ def ogrenci_sinav_ekranini_ciz():
             st.session_state.pop("kilitli_soru_idleri", None)
             st.session_state.pop("acik_ipucu_sorular", None)
 
-            st.balloons()
-            st.success(f"🎉 Harika iş çıkardın! **{sinav_adi}** ({sure_formatla(gecen_sure_sn)}) tamamlandı!")
-
-            m1, m2, m3, m4 = st.columns(4)
-            m1.metric("🏆 Başarı Puanın (100 Üzerinden)", f"{puan} Puan")
-            m2.metric("✅ Doğru Sayısı", f"{dogru} / {toplam}")
-            m3.metric("❌ Yanlış / Boş Sayısı", f"{yanlis + bos}")
-            m4.metric("⏱️ Geçen Süre", sure_formatla(gecen_sure_sn))
-
-            st.subheader("📊 Ders Bazlı Performansın (100 Puan Üzerinden)")
-            d_cols = st.columns(len(ders_istatistik))
-            for i, (d_ad, veri) in enumerate(ders_istatistik.items()):
-                d_puan = round((veri["dogru"] / veri["toplam"]) * 100, 1)
-                d_cols[i].metric(label=d_ad, value=f"{d_puan} Puan", delta=f"{veri['dogru']}/{veri['toplam']} Doğru")
-
-            st.divider()
-            if (yanlis + bos) > 0:
-                st.info("💡 Yanlış yaptığın veya boş bıraktığın soruları tekrar açıp kendi başına deneyebilir veya takıldığın soruda **Veli İzniyle** çözümünü görebilirsin!")
-
-            if st.button("🔄 Ödev ve Sınav Listesine Dön", type="primary"):
-                del st.session_state["aktif_sinav_sorulari"]
-                st.rerun()
+            st.session_state["son_sinav_ozeti"] = {
+                "sinav_adi": sinav_adi,
+                "sure_metin": sure_formatla(gecen_sure_sn),
+                "puan": puan,
+                "dogru": dogru,
+                "toplam": toplam,
+                "yanlis_bos": yanlis + bos,
+                "ders_istatistik": ders_istatistik
+            }
+            del st.session_state["aktif_sinav_sorulari"]
+            st.rerun()
 
 def ogrenci_odul_dukkani_ciz():
     st.header("🎁 Yıldız Ödül Dükkanım")
