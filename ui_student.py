@@ -7,6 +7,7 @@ import streamlit as st
 from config import (
     DERSLER,
     KATEGORILER,
+    VELI_SIFRESI,
     SORU_BASI_MIN_SANIYE,
     SUPHELI_ORT_SANIYE,
     metin_normalizasyonu,
@@ -15,13 +16,16 @@ from config import (
 )
 import database as db
 
-def _sinavi_oturumda_baslat(sorular, sinav_kodu, sinav_adi, hafta):
+def _sinavi_oturumda_baslat(sorular, sinav_kodu, sinav_adi, hafta, kilitli_idler=None):
     st.session_state["aktif_sinav_sorulari"] = sorular
     st.session_state["aktif_sinav_kodu"] = sinav_kodu
     st.session_state["aktif_sinav_adi"] = sinav_adi
     st.session_state["aktif_sinav_hafta"] = hafta
+    st.session_state["kilitli_soru_idleri"] = set(kilitli_idler or [])
+    st.session_state["acik_ipucu_sorular"] = set()
     st.session_state["sinav_baslangic_zamani"] = time.time()
-    db.canli_sinav_baslat(sinav_adi, len(sorular))
+    aktif_soru_sayisi = len([s for s in sorular if s[0] not in st.session_state["kilitli_soru_idleri"]])
+    db.canli_sinav_baslat(sinav_adi, aktif_soru_sayisi)
     st.rerun()
 
 def _ogrenci_kategori_ozeti_ciz(gruplar, cozulen_gecmis):
@@ -103,6 +107,7 @@ def ogrenci_sinav_ekranini_ciz():
 
                     tum_paket_sorulari = db.sinav_sorularini_getir_haftalik(h_adi, kat_adi, d_adi, konu_adi)
                     kalan_hatali_sorular = [s for s in tum_paket_sorulari if s[0] in hatali_id_seti]
+                    dogru_cozulen_idler = [s[0] for s in tum_paket_sorulari if s[0] not in hatali_id_seti]
 
                     with st.container(border=True):
                         c1, c2, c3 = st.columns([3, 2, 1])
@@ -113,7 +118,7 @@ def ogrenci_sinav_ekranini_ciz():
                             if cozuldu_mu:
                                 en_yuksek = cozulen_gecmis[sinav_kodu]["puan"]
                                 if kalan_hatali_sorular:
-                                    st.warning(f"✅ **Çözüldü (Puan: {en_yuksek})**\n\n🩹 Telafi bekleyen **{len(kalan_hatali_sorular)} yanlış/boş** soru var.")
+                                    st.warning(f"✅ **Çözüldü (Puan: {en_yuksek})**\n\n🩹 **{len(kalan_hatali_sorular)} yanlış/boş** aktif, **{len(dogru_cozulen_idler)} doğru** kilitli.")
                                 else:
                                     st.success("🏆 **Tamamlandı! (100/100)**\n\nTüm sorular doğru çözüldü!")
                             else:
@@ -126,9 +131,9 @@ def ogrenci_sinav_ekranini_ciz():
                                         sinav_tam_ad = f"{d_adi}{baslik_konu} - {h_adi} ({kat_adi})"
                                         _sinavi_oturumda_baslat(tum_paket_sorulari, sinav_kodu, sinav_tam_ad, h_adi)
                             elif kalan_hatali_sorular:
-                                if st.button(f"🩹 Hataları Çöz ({len(kalan_hatali_sorular)})", key=f"btn_hata_{sinav_kodu}", type="primary"):
-                                    sinav_tam_ad = f"{d_adi}{baslik_konu} - Hata Telafisi"
-                                    _sinavi_oturumda_baslat(kalan_hatali_sorular, sinav_kodu, sinav_tam_ad, h_adi)
+                                if st.button(f"🩹 Devam Et ({len(kalan_hatali_sorular)} Kalan)", key=f"btn_hata_{sinav_kodu}", type="primary"):
+                                    sinav_tam_ad = f"{d_adi}{baslik_konu} - {h_adi} (Hata Telafisi)"
+                                    _sinavi_oturumda_baslat(tum_paket_sorulari, sinav_kodu, sinav_tam_ad, h_adi, kilitli_idler=dogru_cozulen_idler)
                             else:
                                 st.button("✅ Tamamlandı", key=f"btn_tamam_{sinav_kodu}", disabled=True)
 
@@ -176,6 +181,7 @@ def ogrenci_sinav_ekranini_ciz():
 
                     tum_ozel_sorular = db.sinav_sorularini_getir_idler(s_idleri)
                     kalan_ozel_hatalar = [s for s in tum_ozel_sorular if s[0] in hatali_id_seti]
+                    dogru_ozel_idler = [s[0] for s in tum_ozel_sorular if s[0] not in hatali_id_seti]
 
                     with st.container(border=True):
                         c1, c2, c3 = st.columns([3, 2, 1])
@@ -185,7 +191,7 @@ def ogrenci_sinav_ekranini_ciz():
                         with c2:
                             if cozuldu_mu:
                                 if kalan_ozel_hatalar:
-                                    st.warning(f"✅ **Çözüldü (Puan: {cozulen_gecmis[sinav_kodu]['puan']})**\n\n🩹 **{len(kalan_ozel_hatalar)} yanlış/boş** soru bekliyor.")
+                                    st.warning(f"✅ **Çözüldü (Puan: {cozulen_gecmis[sinav_kodu]['puan']})**\n\n🩹 **{len(kalan_ozel_hatalar)} yanlış/boş** aktif, **{len(dogru_ozel_idler)} doğru** kilitli.")
                                 else:
                                     st.success("🏆 **Tamamlandı! (100/100)**\n\nTüm sorular doğru çözüldü!")
                             else:
@@ -197,8 +203,8 @@ def ogrenci_sinav_ekranini_ciz():
                                     if tum_ozel_sorular:
                                         _sinavi_oturumda_baslat(tum_ozel_sorular, sinav_kodu, t_adi, "Özel Karma")
                             elif kalan_ozel_hatalar:
-                                if st.button(f"🩹 Hataları Çöz ({len(kalan_ozel_hatalar)})", key=f"ozel_hata_{t_id}", type="primary"):
-                                    _sinavi_oturumda_baslat(kalan_ozel_hatalar, sinav_kodu, f"{t_adi} - Hata Telafisi", "Özel Karma")
+                                if st.button(f"🩹 Devam Et ({len(kalan_ozel_hatalar)} Kalan)", key=f"ozel_hata_{t_id}", type="primary"):
+                                    _sinavi_oturumda_baslat(tum_ozel_sorular, sinav_kodu, f"{t_adi} (Hata Telafisi)", "Özel Karma", kilitli_idler=dogru_ozel_idler)
                             else:
                                 st.button("✅ Tamamlandı", key=f"ozel_tamam_{t_id}", disabled=True)
 
@@ -227,46 +233,109 @@ def ogrenci_sinav_ekranini_ciz():
                 else:
                     secilen_sorular = random.sample(tum_d_sorulari, min(soru_limiti, len(tum_d_sorulari)))
                     _sinavi_oturumda_baslat(secilen_sorular, f"ALISTIRMA_{secilen_ders}", f"{secilen_ders} Hızlı Alıştırma", "Alıştırma")
-    # AKTİF SINAV EKRANI (Enter tuşu tetiklemesini önlemek için st.form kullanılmaz)
     else:
         sorular = st.session_state["aktif_sinav_sorulari"]
         sinav_adi = st.session_state["aktif_sinav_adi"]
+        kilitli_idler = st.session_state.get("kilitli_soru_idleri", set())
+        acik_ipucu_sorular = st.session_state.get("acik_ipucu_sorular", set())
         baslangic = st.session_state.get("sinav_baslangic_zamani", time.time())
-        min_gereken_sn = len(sorular) * SORU_BASI_MIN_SANIYE
+
+        aktif_soru_sayisi = len([s for s in sorular if s[0] not in kilitli_idler])
+        min_gereken_sn = aktif_soru_sayisi * SORU_BASI_MIN_SANIYE
 
         st.subheader(f"📝 {sinav_adi} (Toplam {len(sorular)} Soru)")
-        st.info(f"Şıklı sorularda doğru şıkkı seç, yazılı sorularda cevabını kutucuğa yaz. Her soruyu dikkatlice okuman için en az **{sure_formatla(min_gereken_sn)}** düşünme süresi tanımlanmıştır.")
+        if kilitli_idler:
+            st.info(f"🔒 Daha önce doğru bildiğin **{len(kilitli_idler)} soru** orijinal sırasıyla kilitli (pasif) olarak işaretlenmiştir. Sadece aktif olan **{aktif_soru_sayisi} soruyu** çözmen yeterli (Minimum süre: **{sure_formatla(min_gereken_sn)}**).")
+        else:
+            st.info(f"Şıklı sorularda doğru şıkkı seç, yazılı sorularda cevabını kutucuğa yaz. Her soruyu dikkatlice okuman için en az **{sure_formatla(min_gereken_sn)}** düşünme süresi tanımlanmıştır.")
 
         ogrenci_cevaplari = {}
         for idx, s in enumerate(sorular):
             s_id, s_kat, s_hafta, s_ders, s_tipi, s_metin, s_a, s_b, s_c, s_d, s_dogru, s_aciklama = s
             tip_etiketi = "Çoktan Seçmeli" if s_tipi == "coktan_secmeli" else "Yazılı / Boşluk Doldurma"
-            st.markdown(f"#### Soru {idx+1} `[{s_ders} | {tip_etiketi}]`")
-            st.write(s_metin)
+            kilitli_mi = s_id in kilitli_idler
 
-            if s_tipi == "klasik" or (not s_a and not s_b):
-                yazili_cevap = st.text_input(
-                    f"Soru {idx+1} Cevabını Yaz:",
-                    placeholder="Cevabını buraya yaz...",
-                    key=f"sinav_txt_{s_id}_{idx}"
-                )
-                ogrenci_cevaplari[idx] = yazili_cevap.strip() if yazili_cevap.strip() else "BOŞ"
+            if kilitli_mi:
+                st.markdown(f"#### ✅ Soru {idx+1} `[{s_ders} | Doğru Çözüldü - Pasif]`")
+                st.caption(s_metin)
+                dogru_harf = str(s_dogru).strip().upper()[:1]
+
+                if s_tipi == "klasik" or (not s_a and not s_b):
+                    st.text_input(
+                        f"Soru {idx+1} Cevabın (Doğru):",
+                        value=str(s_dogru).strip(),
+                        disabled=True,
+                        key=f"sinav_txt_kilit_{s_id}_{idx}"
+                    )
+                    ogrenci_cevaplari[idx] = str(s_dogru).strip()
+                else:
+                    secenekler = []
+                    secili_idx = 0
+                    for harf, metin_s in [("A", s_a), ("B", s_b), ("C", s_c), ("D", s_d)]:
+                        if metin_s:
+                            secenekler.append(f"{harf}) {metin_s}")
+                            if harf == dogru_harf:
+                                secili_idx = len(secenekler) - 1
+                    st.radio(
+                        f"Soru {idx+1} Cevabın (Doğru):",
+                        secenekler,
+                        index=secili_idx if secenekler else None,
+                        disabled=True,
+                        key=f"sinav_q_kilit_{s_id}_{idx}",
+                        label_visibility="collapsed"
+                    )
+                    ogrenci_cevaplari[idx] = dogru_harf
             else:
-                secenekler = []
-                if s_a: secenekler.append(f"A) {s_a}")
-                if s_b: secenekler.append(f"B) {s_b}")
-                if s_c: secenekler.append(f"C) {s_c}")
-                if s_d: secenekler.append(f"D) {s_d}")
-                secim = st.radio(
-                    f"Soru {idx+1} Cevabın:",
-                    secenekler,
-                    index=None,
-                    key=f"sinav_q_{s_id}_{idx}",
-                    label_visibility="collapsed"
-                )
-                ogrenci_cevaplari[idx] = secim[0] if secim else "BOŞ"
-            st.divider()
+                st.markdown(f"#### Soru {idx+1} `[{s_ders} | {tip_etiketi}]`")
+                st.write(s_metin)
 
+                if s_tipi == "klasik" or (not s_a and not s_b):
+                    yazili_cevap = st.text_input(
+                        f"Soru {idx+1} Cevabını Yaz:",
+                        placeholder="Cevabını buraya yaz...",
+                        key=f"sinav_txt_{s_id}_{idx}"
+                    )
+                    ogrenci_cevaplari[idx] = yazili_cevap.strip() if yazili_cevap.strip() else "BOŞ"
+                else:
+                    secenekler = []
+                    if s_a: secenekler.append(f"A) {s_a}")
+                    if s_b: secenekler.append(f"B) {s_b}")
+                    if s_c: secenekler.append(f"C) {s_c}")
+                    if s_d: secenekler.append(f"D) {s_d}")
+                    secim = st.radio(
+                        f"Soru {idx+1} Cevabın:",
+                        secenekler,
+                        index=None,
+                        key=f"sinav_q_{s_id}_{idx}",
+                        label_visibility="collapsed"
+                    )
+                    ogrenci_cevaplari[idx] = secim[0] if secim else "BOŞ"
+
+                soru_anahtari = f"{s_id}_{idx}"
+                if soru_anahtari in acik_ipucu_sorular:
+                    with st.expander(f"🔓 Soru {idx+1} — Veli Onaylı Çözüm ve Doğru Cevap", expanded=True):
+                        st.success(f"**Doğru Cevap:** {s_dogru}")
+                        st.info(f"**5. Sınıf Çözüm Açıklaması:**\n\n{s_aciklama}")
+                else:
+                    with st.expander(f"🔒 Soru {idx+1} için Veli İzniyle Çözümü Göster"):
+                        col_sifre, col_onay = st.columns([3, 1])
+                        with col_sifre:
+                            girilen_ipucu_sifre = st.text_input(
+                                "Veli Şifresi:",
+                                type="password",
+                                placeholder="Sadece bu soruyu açmak için veli şifresi...",
+                                key=f"ipucu_pass_{s_id}_{idx}",
+                                label_visibility="collapsed"
+                            )
+                        with col_onay:
+                            if st.button("🔓 Çözümü Aç", key=f"ipucu_btn_{s_id}_{idx}"):
+                                if girilen_ipucu_sifre == VELI_SIFRESI:
+                                    st.session_state["acik_ipucu_sorular"].add(soru_anahtari)
+                                    st.rerun()
+                                else:
+                                    st.error("Hatalı veli şifresi!")
+
+            st.divider()
         col_bitir, col_sonra = st.columns([3, 1])
         with col_bitir:
             bitir_butonu = st.button("🏁 Sınavı Bitir ve Sonucumu Gör", type="primary")
@@ -276,6 +345,8 @@ def ogrenci_sinav_ekranini_ciz():
         if sonra_butonu:
             db.canli_sinav_bitir()
             st.session_state.pop("desen_uyarisi_goruldu", None)
+            st.session_state.pop("kilitli_soru_idleri", None)
+            st.session_state.pop("acik_ipucu_sorular", None)
             del st.session_state["aktif_sinav_sorulari"]
             st.rerun()
 
@@ -285,33 +356,32 @@ def ogrenci_sinav_ekranini_ciz():
 
             if gecen_sure_sn < min_gereken_sn:
                 kalan = min_gereken_sn - gecen_sure_sn
-                st.error(f"⏳ **Çok Hızlı Geçtin!** Soruları gerçekten okuyup düşündüğünden emin olmak için **{sure_formatla(kalan)}** daha cevaplarını kontrol etmelisin.")
+                st.error(f"⏳ **Çok Hızlı Geçtin!** Aktif soruları gerçekten okuyup düşündüğünden emin olmak için **{sure_formatla(kalan)}** daha cevaplarını kontrol etmelisin.")
                 st.stop()
 
-            sikli_cevaplar = [
+            aktif_sikli_cevaplar = [
                 ogrenci_cevaplari[i] for i, s in enumerate(sorular)
-                if s[4] == "coktan_secmeli" and ogrenci_cevaplari[i] in ["A", "B", "C", "D"]
+                if s[0] not in kilitli_idler and s[4] == "coktan_secmeli" and ogrenci_cevaplari[i] in ["A", "B", "C", "D"]
             ]
-            ayni_sik_tekrari = len(sikli_cevaplar) >= 5 and len(set(sikli_cevaplar)) == 1
+            ayni_sik_tekrari = len(aktif_sikli_cevaplar) >= 5 and len(set(aktif_sikli_cevaplar)) == 1
             if ayni_sik_tekrari and not st.session_state.get("desen_uyarisi_goruldu"):
                 st.session_state["desen_uyarisi_goruldu"] = True
-                st.warning(f"⚠️ Tüm sorularda aynı şıkkı (**{sikli_cevaplar[0]}**) işaretlemişsin! Eminsen cevaplarını kontrol edip tekrar **Sınavı Bitir** butonuna basabilirsin.")
+                st.warning(f"⚠️ Aktif soruların tamamında aynı şıkkı (**{aktif_sikli_cevaplar[0]}**) işaretlemişsin! Eminsen kontrol edip tekrar **Sınavı Bitir** butonuna basabilirsin.")
                 st.stop()
 
             supheli_mi = False
             suphe_nedenleri = []
-            if toplam > 0 and (gecen_sure_sn / toplam) < SUPHELI_ORT_SANIYE:
+            if aktif_soru_sayisi > 0 and (gecen_sure_sn / aktif_soru_sayisi) < SUPHELI_ORT_SANIYE:
                 supheli_mi = True
-                suphe_nedenleri.append(f"Soru başı {round(gecen_sure_sn / toplam, 1)} sn (Çok Hızlı)")
+                suphe_nedenleri.append(f"Aktif soru başı {round(gecen_sure_sn / aktif_soru_sayisi, 1)} sn (Çok Hızlı)")
             if ayni_sik_tekrari:
                 supheli_mi = True
-                suphe_nedenleri.append(f"Tümü {sikli_cevaplar[0]} şıkkı işaretlendi")
+                suphe_nedenleri.append(f"Aktif soruların tümü {aktif_sikli_cevaplar[0]} şıkkı işaretlendi")
 
             dogru = 0
             yanlis = 0
             bos = 0
             ders_istatistik = {}
-            sonuc_listesi = []
             cevap_kayit_listesi = []
 
             for idx, s in enumerate(sorular):
@@ -346,9 +416,9 @@ def ogrenci_sinav_ekranini_ciz():
                     dogru += 1
                     ders_istatistik[ders_adi]["dogru"] += 1
 
-                db.hata_durumu_guncelle(s_id, dogru_mu)
+                if s_id not in kilitli_idler:
+                    db.hata_durumu_guncelle(s_id, dogru_mu)
 
-                sonuc_listesi.append((dogru_mu, verilen_cevap, dogru_cevap_ham))
                 cevap_kayit_listesi.append({
                     "soru_no": idx + 1,
                     "ders": ders_adi,
@@ -376,6 +446,8 @@ def ogrenci_sinav_ekranini_ciz():
             )
             db.canli_sinav_bitir()
             st.session_state.pop("desen_uyarisi_goruldu", None)
+            st.session_state.pop("kilitli_soru_idleri", None)
+            st.session_state.pop("acik_ipucu_sorular", None)
 
             st.balloons()
             st.success(f"🎉 Harika iş çıkardın! **{sinav_adi}** ({sure_formatla(gecen_sure_sn)}) tamamlandı!")
@@ -383,7 +455,7 @@ def ogrenci_sinav_ekranini_ciz():
             m1, m2, m3, m4 = st.columns(4)
             m1.metric("🏆 Başarı Puanın (100 Üzerinden)", f"{puan} Puan")
             m2.metric("✅ Doğru Sayısı", f"{dogru} / {toplam}")
-            m3.metric("❌ Yanlış Sayısı", f"{yanlis}")
+            m3.metric("❌ Yanlış / Boş Sayısı", f"{yanlis + bos}")
             m4.metric("⏱️ Geçen Süre", sure_formatla(gecen_sure_sn))
 
             st.subheader("📊 Ders Bazlı Performansın (100 Puan Üzerinden)")
@@ -393,25 +465,13 @@ def ogrenci_sinav_ekranini_ciz():
                 d_cols[i].metric(label=d_ad, value=f"{d_puan} Puan", delta=f"{veri['dogru']}/{veri['toplam']} Doğru")
 
             st.divider()
-            st.subheader("🔍 Soru Çözümleri ve Öğretmen Açıklamaları")
-            for idx, s in enumerate(sorular):
-                s_id, s_kat, s_hafta, d_ad, s_tipi, s_metin, s_a, s_b, s_c, s_d, dogru_raw, s_acik = s
-                dogru_mu, verilen, dogru_c = sonuc_listesi[idx]
-                if dogru_mu:
-                    with st.expander(f"✅ Soru {idx+1} [{d_ad}] - DOĞRU! (Senin Cevabın: {verilen})"):
-                        st.write(f"**Soru:** {s_metin}")
-                        st.info(f"**Öğretmen Çözümü:** {s_acik}")
-                else:
-                    with st.expander(f"❌ Soru {idx+1} [{d_ad}] - YANLIŞ/BOŞ (Senin Cevabın: {verilen} | Doğru Cevap: {dogru_c})", expanded=True):
-                        st.write(f"**Soru:** {s_metin}")
-                        if s_tipi == "coktan_secmeli" and s_a:
-                            sik_metinleri = [x for x in [f"A) {s_a}" if s_a else "", f"B) {s_b}" if s_b else "", f"C) {s_c}" if s_c else "", f"D) {s_d}" if s_d else ""] if x]
-                            st.write(" | ".join(sik_metinleri))
-                        st.warning(f"**5. Sınıf Çözüm Açıklaması:**\n\n{s_acik}")
+            if (yanlis + bos) > 0:
+                st.info("💡 Yanlış yaptığın veya boş bıraktığın soruları tekrar açıp kendi başına deneyebilir veya takıldığın soruda **Veli İzniyle** çözümünü görebilirsin!")
 
             if st.button("🔄 Ödev ve Sınav Listesine Dön", type="primary"):
                 del st.session_state["aktif_sinav_sorulari"]
                 st.rerun()
+
 def ogrenci_odul_dukkani_ciz():
     st.header("🎁 Yıldız Ödül Dükkanım")
 
