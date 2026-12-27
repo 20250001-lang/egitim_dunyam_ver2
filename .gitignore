@@ -1,6 +1,5 @@
 .env
-.streamlit/secrets.toml
 __pycache__/
 *.pyc
-*.db
-.DS_Store
+venv/
+.venv/
