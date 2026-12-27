@@ -19,7 +19,6 @@ def resim_hazirla(dosya):
 
 def aktif_modelleri_getir(client, yuksek_dogruluk=False):
     if yuksek_dogruluk:
-        # Matematik gibi işlem gerektiren derslerde önce tam kapasiteli Flash ve Pro modeller
         tercih_sirasi = [
             "gemini-3.8-flash",
             "gemini-3.6-flash",
@@ -61,13 +60,17 @@ def json_temizle_ve_coz(metin):
     for s in veri.get("sorular", []):
         if s.get("soru_tipi") == "coktan_secmeli":
             acik = s.get("aciklama", "")
-            # 1. Açıklamada "Doğru cevap B şıkkı" ifadesi varsa şıkkı doğrudan eşitle
-            eslesme = re.search(r"doğru\s+cevap\s+([A-D])\b", acik, re.IGNORECASE)
-            if eslesme:
-                s["dogru_cevap"] = eslesme.group(1).upper()
+            
+            # 1. Açıklama metninde geçen tüm "cevap X", "X şıkkı", "şıkkı X" ifadelerini yakala (sonuncusu kesin sonuçtur)
+            harf_eslesmeleri = re.findall(r"(?:cevap|şık|şıkkı|sonuç)[:\s\*]*([A-D])\b|\b([A-D])\s*şıkkı", acik, re.IGNORECASE)
+            if harf_eslesmeleri:
+                son_eslesme = harf_eslesmeleri[-1]
+                bulunan_harf = (son_eslesme[0] or son_eslesme[1]).upper()
+                if bulunan_harf in ["A", "B", "C", "D"]:
+                    s["dogru_cevap"] = bulunan_harf
 
-            # 2. Açıklamada "Bulunan Sayı: 90" varsa şıkların içindeki sayıyla karşılaştırıp doğrula
-            sayi_eslesme = re.search(r"Bulunan\s+Sayı:\s*([^\n\r\.!]+)", acik, re.IGNORECASE)
+            # 2. Açıklamada "Bulunan Sayı: 90" yazıyorsa şıklardaki metinle birebir eşleştir
+            sayi_eslesme = re.search(r"Bulunan\s+Sayı:\s*([^\n\r\.!\*]+)", acik, re.IGNORECASE)
             if sayi_eslesme:
                 bulunan_deger = sayi_eslesme.group(1).strip()
                 siklar = {
